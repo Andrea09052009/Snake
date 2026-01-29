@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <title>Snake Game</title>
+  <style>
+    :root { --ui-bg: rgba(0,0,0,0.7); }
+    html,body { height:100%; margin:0; }
+    body {
+      background: linear-gradient(180deg,#041 0%, #063 35%, #051 100%);
+      display:flex; align-items:center; justify-content:center; font-family:Arial, Helvetica, sans-serif;
+    }
+    #container { display:flex; flex-direction:column; align-items:center; position:relative; }
+    canvas { background: transparent; margin-top:18px; image-rendering:pixelated; border-radius:10px; box-shadow: 0 12px 36px rgba(0,0,0,0.6); }
+    #score { color:#fff; font-size:18px; margin-top:8px; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }
+    /* start screen — kein Kasten, großer Titel + größere Modi */
+    #startOverlay { background: linear-gradient(rgba(0,0,0,0.45), rgba(0,0,0,0.45)); }
+    #startOverlay .startScreen {
+      background: transparent;
+      padding: 8px 20px;
+      border-radius: 8px;
+      text-align: center;
+      color: #fff;
+      display:flex;
+      flex-direction:column;
+      gap:18px;
+      align-items:center;
+      justify-content:center;
+    }
+    .gameTitle {
+      font-size: 54px;
+      letter-spacing: 2px;
+      margin: 0;
+      color: #FFD54F;
+      text-shadow: 0 8px 28px rgba(0,0,0,0.7);
+      font-weight:900;
+    }
+    .modes { display:flex; gap:14px; align-items:center; justify-content:center; }
+    .modeBtn {
+      background: rgba(255,255,255,0.08);
+      color: #fff;
+      border: 2px solid rgba(255,255,255,0.06);
+      padding: 14px 18px;
+      font-size: 18px;
+      border-radius: 10px;
+      cursor: pointer;
+      min-width:160px;
+      display:flex;
+      gap:10px;
+      align-items:center;
+      justify-content:center;
+    }
+    /* larger decorative preview canvas filling the button */
+    /* previews removed: hide decorative preview canvases inside buttons */
+    .modeCanvas { display:none; width:100%; height:44px; flex:1 1 auto; border-radius:8px; background:linear-gradient(180deg, rgba(0,0,0,0.06), rgba(255,255,255,0.03)); box-shadow: inset 0 2px 6px rgba(0,0,0,0.12); }
+    .modeBtn svg { width:28px; height:28px; flex:0 0 28px; }
+    .modeBtn .label { line-height:1; font-weight:800; font-size:18px; margin-left:8px; }
+    .modeBtn.active {
+      background: linear-gradient(180deg,#4caf50,#2e7d32);
+      border-color: rgba(0,0,0,0.2);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+      font-weight:700;
+    }
+    .btn.large { padding:12px 20px; font-size:18px; border-radius:10px; }
+    /* stacked rows on start screen */
+    #startOverlay .startScreen .row { flex-direction:column; align-items:center; gap:6px; }
+    /* HUD styling: bigger and clearer */
+    #score.hud-single { font-size:28px; font-weight:800; color:#FFF; text-shadow:0 4px 10px rgba(0,0,0,0.6); }
+    #score .hud-item { display:inline-block; padding:4px 8px; border-radius:6px; background:rgba(0,0,0,0.18); }
+    /* more prominent duel HUD during play — larger and bolder */
+    .hud-duel { font-size:34px; font-weight:900; color:#FFF; text-shadow:0 6px 18px rgba(0,0,0,0.6); background: rgba(0,0,0,0.22); padding:10px 16px; border-radius:10px; display:inline-block; }
+    .hud-duel .p1, .hud-duel .p2 { font-weight:900; letter-spacing:0.6px; }
+    .hud-duel .p1 { color:#B8FF6A; margin-right:14px; }
+    .hud-duel .p2 { color:#FFD76A; margin-left:14px; }
+    /* overlay */
+    .overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:auto; }
+    .panel {
+      background: linear-gradient(180deg, rgba(6,40,10,0.94), rgba(12,34,18,0.88));
+      color:#fff; padding:16px; border-radius:12px; min-width:340px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.6); border:1px solid rgba(255,255,255,0.03);
+    }
+    .row { margin:8px 0; display:flex; gap:8px; align-items:center; }
+    label { min-width:120px; color:#cfeec2; }
+    input[type=number], select { padding:6px; border-radius:6px; border:none; }
+    .btn { background: linear-gradient(180deg,#4caf50,#2e7d32); color:white; border:none; padding:8px 12px; cursor:pointer; border-radius:6px; }
+    .small { font-size:13px; color:#dfeecd; }
+    #endSummary { margin-top:6px; color:#fff; display:none; font-weight:700; }
+    #message { position:absolute; top:6%; text-align:center; width:100%; pointer-events:none; color:#fff; font-weight:900; text-shadow:0 4px 18px rgba(0,0,0,0.8); font-size:20px; transition:all 200ms ease; }
+    @media (max-width:700px){ .panel { min-width:86vw; } canvas { width:92vw; height:92vw; } }
+  </style>
+</head>
+<body>
+  <div id="container">
+    <div id="message"></div>
+    <div id="score">Score</div>
+    <!-- vergrössertes Spielfeld (mehr Zellen bei gleicher Zellgröße) -->
+    <canvas id="game" width="768" height="768"></canvas>
+  </div>
+  
+  <div id="startOverlay" class="overlay">
+    <div class="startScreen">
+      <h1 class="gameTitle">SNAKE</h1>
+      <div style="font-size:16px;color:#dfeecd;">Steuerung: Einzel = Pfeiltasten · Duell = WASD & Pfeile</div>
+      <div class="modes" role="tablist" aria-label="Modus wählen">
+        <!-- decorative animated preview canvas + label -->
+        <button class="modeBtn active" data-value="single" title="Einzelmodus">
+          <canvas class="modeCanvas" width="64" height="28" aria-hidden="true"></canvas>
+          <span class="label">Einzel</span>
+        </button>
+        <button class="modeBtn" data-value="duel" title="Duellmodus">
+          <canvas class="modeCanvas" width="64" height="28" aria-hidden="true"></canvas>
+          <span class="label">Duell</span>
+        </button>
+      </div>
+      <!-- hidden select kept for existing logic -->
+      <select id="mode" style="display:none;">
+        <option value="single">Einzel</option>
+        <option value="duel">Duell</option>
+      </select>
+      <div id="targetRow" class="row" style="display:none; margin-top:6px;">
+        <label>Zielfrüchte</label>
+        <input id="targetInput" type="number" min="1" value="5">
+        <span class="small">Wer das zuerst hat gewinnt</span>
+      </div>
+      <div id="livesRow" class="row" style="display:none;">
+        <label>Leben / Snake</label>
+        <input id="livesInput" type="number" min="1" value="3">
+      </div>
+      <div id="endSummary"></div>
+      <div style="display:flex; gap:12px; justify-content:center; margin-top:6px;">
+        <button id="startBtn" class="btn large">Start</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- small round overlay shown after a round ends (continue / zurück zur Startseite) -->
+  <div id="roundOverlay" class="overlay" style="display:none;">
+    <div class="panel" id="roundPanel" style="min-width:300px; text-align:center;">
+      <h3 id="roundTitle" style="margin:0 0 8px 0">Runde beendet</h3>
+      <div id="roundInfo" style="margin:8px 0;"></div>
+      <div id="sessionInfo" style="margin:6px 0; color:#dfeecd;"></div>
+      <div style="display:flex; gap:8px; justify-content:center; margin-top:12px;">
+        <button id="continueBtn" class="btn">Weiter spielen</button>
+        <button id="backStartBtn" class="btn" style="background:linear-gradient(180deg,#f44336,#c62828);">Zur Startseite</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreDiv = document.getElementById('score');
+    const messageDiv = document.getElementById('message');
+    const overlay = document.getElementById('startOverlay');
+    // mode buttons (large UI) — keep hidden select in sync
+    const modeButtons = document.querySelectorAll('.modeBtn');
+    modeButtons.forEach(b=>{
+      b.addEventListener('click', ()=>{
+        modeButtons.forEach(x=>x.classList.remove('active'));
+        b.classList.add('active');
+        const v = b.getAttribute('data-value');
+        const sel = document.getElementById('mode');
+        if(sel) { sel.value = v; sel.dispatchEvent(new Event('change')); }
+      });
+    });
+    // small animated previews inside the mode buttons (snakes orbit/ chase around label)
+    let modePreviewReq = null;
+    const _modeCanvasEls = Array.from(document.querySelectorAll('.modeCanvas'));
+    // dynamic state (angles) for orbiting/chasing snakes
+    const previewState = {
+      t:0,
+      singleAngle: 0,
+      duelA: 0,
+      duelB: Math.PI
+    };
+
+    function resizeModeCanvas(c){
+      // ensure canvas internal resolution matches CSS display size for crisp drawing
+      const w = Math.max(8, Math.floor(c.clientWidth));
+      const h = Math.max(8, Math.floor(c.clientHeight));
+      if (c.width !== w || c.height !== h) {
+        c.width = w; c.height = h;
+      }
+    }
+
+    function drawModePreview(){
+      previewState.t += 1;
+      _modeCanvasEls.forEach((cEl, idx) => {
+        resizeModeCanvas(cEl);
+        const g = cEl.getContext('2d');
+        const W = cEl.width, H = cEl.height;
+        // clear + subtle bg
+        g.clearRect(0,0,W,H);
+        g.fillStyle = 'rgba(0,0,0,0.02)';
+        g.fillRect(0,0,W,H);
+
+        // compute center and orbit radius (leave room for label area visually)
+        const cx = W/2, cy = H/2;
+        const r = Math.min(W,H) * 0.36;
+
+        if (idx === 0) {
+          // single: one snake orbiting around center (clockwise)
+          previewState.singleAngle += 0.07;
+          const angle = previewState.singleAngle;
+          const segCount = 5;
+          for (let i=segCount-1;i>=0;i--) {
+            const a = angle - i * 0.14;
+            const x = cx + Math.cos(a) * (r - i*4);
+            const y = cy + Math.sin(a) * (r - i*4);
+            const sizeSeg = Math.max(4, Math.round((Math.min(W,H)*0.08) * (1 - i*0.08)));
+            g.fillStyle = i===0 ? '#B8FF6A' : '#5CD036';
+            g.beginPath(); g.ellipse(x, y, sizeSeg, sizeSeg*0.7, 0, 0, Math.PI*2); g.fill();
+          }
+          // small accent (eye)
+          const hx = cx + Math.cos(angle) * r;
+          const hy = cy + Math.sin(angle) * r;
+          g.fillStyle = 'rgba(0,0,0,0.8)'; g.beginPath(); g.arc(hx+size*0.01, hy, Math.max(1, Math.round(H*0.03)), 0, Math.PI*2); g.fill();
+        } else {
+          // duel: two snakes orbiting same circle in opposite directions to imply chase
+          // slightly adjust speeds so they appear to chase
+          previewState.duelA += 0.06;
+          previewState.duelB -= 0.065;
+          const seg = 5;
+          // snake A (green)
+          for (let i=seg-1;i>=0;i--){
+            const a = previewState.duelA - i*0.12;
+            const x = cx + Math.cos(a) * (r - i*3);
+            const y = cy + Math.sin(a) * (r - i*3);
+            const ssz = Math.max(4, Math.round((Math.min(W,H)*0.08) * (1 - i*0.06)));
+            g.fillStyle = i===0 ? '#B8FF6A' : '#5CD036';
+            g.beginPath(); g.ellipse(x, y, ssz, ssz*0.75, 0, 0, Math.PI*2); g.fill();
+          }
+          // snake B (orange) — chases A (opposite direction)
+          for (let i=seg-1;i>=0;i--){
+            const a = previewState.duelB + i*0.12;
+            const x = cx + Math.cos(a) * (r - i*3);
+            const y = cy + Math.sin(a) * (r - i*3);
+            const ssz = Math.max(4, Math.round((Math.min(W,H)*0.08) * (1 - i*0.06)));
+            g.fillStyle = i===0 ? '#FFD76A' : '#E89E2B';
+            g.beginPath(); g.ellipse(x, y, ssz, ssz*0.75, 0, 0, Math.PI*2); g.fill();
+          }
+        }
+        // subtle inner glow / circle to emphasize label area
+        g.strokeStyle = 'rgba(255,255,255,0.02)';
+        g.lineWidth = 1;
+        g.beginPath(); g.ellipse(cx, cy, r*0.65, r*0.65, 0, 0, Math.PI*2); g.stroke();
+      });
+
+      modePreviewReq = requestAnimationFrame(drawModePreview);
+    }
+
+    function startModePreviews(){ if(!modePreviewReq) drawModePreview(); }
+    function stopModePreviews(){ if(modePreviewReq){ cancelAnimationFrame(modePreviewReq); modePreviewReq = null; } }
+
+    const roundOverlay = document.getElementById('roundOverlay');
+    const roundTitle = document.getElementById('roundTitle');
+    const roundInfo = document.getElementById('roundInfo');
+    const sessionInfo = document.getElementById('sessionInfo');
+    const continueBtn = document.getElementById('continueBtn');
+    const backStartBtn = document.getElementById('backStartBtn');
+    const modeSelect = document.getElementById('mode');
+    const targetInput = document.getElementById('targetInput');
+    const livesInput = document.getElementById('livesInput');
+    const startBtn = document.getElementById('startBtn');
+    const targetRow = document.getElementById('targetRow');
+    const livesRow = document.getElementById('livesRow');
+    const endSummary = document.getElementById('endSummary');
+
+    // session stats that persist until user returns to startOverlay
+    let sessionBestSingle = 0;          // best apples in uninterrupted single-mode rounds
+    let sessionPlayerWins = { p1:0, p2:0 }; // total duel wins in session
+    let sessionUninterrupted = true;    // whether user hasn't returned to startOverlay yet
+
+    const size = 32;
+    const cols = canvas.width / size;
+    const rows = canvas.height / size;
+
+    let gameInterval = null;
+    // slightly slower snakes
+    let tickMs = 125;
+    let isDuel = false;
+    let targetApples = Infinity;
+    let livesPerSnake = 3;
+    let running = false;
+
+    function makeSnake(startX, startY, dirX, dirY, colorHead, colorBody, controls) {
+      let name;
+      if (dirX === 1) name = 'Player 1';
+      else if (dirX === -1) name = 'Player 2';
+      else name = 'Snake';
+      return {
+        body: [
+          {x:startX, y:startY},
+          {x:startX - dirX*size, y:startY - dirY*size},
+          {x:startX - dirX*2*size, y:startY - dirY*2*size}
+        ],
+        dir: {x:dirX*size, y:dirY*size},
+        name,
+        nextDir: {x:dirX*size, y:dirY*size},
+        colorHead, colorBody, controls,
+        apples:0, lives:3, alive:true, lastHeadPos:null, _justLost:false
+      };
+    }
+
+    function defaultPositions(){
+      return { aX: size*2, bX: canvas.width - size*3, y: Math.floor(rows/2)*size };
+    }
+
+    let pos = defaultPositions();
+    let playerA = makeSnake(pos.aX,pos.y,1,0,'#B8FF6A','#5CD036',{up:'w',down:'s',left:'a',right:'d'});
+    let playerB = makeSnake(pos.bX,pos.y,-1,0,'#FFD76A','#E89E2B',{up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'});
+    let food = null;
+
+    // preview / animated start background (more interesting)
+    let previewReq = null;
+    function startPreview(){
+      stopPreview();
+      const demo = {snakes:[], apples:[], particles:[], t:0};
+      const colors = ['#7CFC00','#FFD76A','#6EE7FF','#B28CFF','#FFB86B','#8EE88E'];
+      for(let i=0;i<10;i++){
+        const side = i%2===0 ? 'left' : 'right';
+        const sx = side==='left' ? size*(2+Math.floor(i/2)) : canvas.width - size*(3+Math.floor(i/2));
+        const sy = size*(2 + (i%8));
+        const dir = side==='left' ? {x:1,y:0} : {x:-1,y:0};
+        const body = [];
+        for(let b=0;b<3;b++) body.push({x:sx - dir.x*b*size, y:sy - dir.y*b*size});
+        demo.snakes.push({body, dir, color:colors[i%colors.length], speed:0.12 + Math.random()*0.28, phase: Math.random()*10});
+      }
+      for(let a=0;a<14;a++){
+        demo.apples.push({x: Math.floor(1 + Math.random()*(cols-2))*size, y: Math.floor(1 + Math.random()*(rows-2))*size, bob: Math.random()*6});
+      }
+
+      function loop(){
+        demo.t++;
+        const g = ctx.createLinearGradient(0,0,canvas.width,canvas.height);
+        g.addColorStop(0, '#072a0b');
+        g.addColorStop(0.4, '#073d18');
+        g.addColorStop(1, '#06130b');
+        ctx.fillStyle = g; ctx.fillRect(0,0,canvas.width,canvas.height);
+
+        for(let y=0;y<canvas.height;y+=size){
+          for(let x=0;x<canvas.width;x+=size){
+            const v = 0.03 + 0.02*Math.sin((x+y)/20 + demo.t*0.04);
+            ctx.fillStyle = `rgba(255,255,255,${v})`;
+            ctx.fillRect(x,y,size,size);
+          }
+        }
+
+        demo.apples.forEach((a,i)=>{
+          const bob = Math.sin((demo.t*0.12 + i*0.6))*4;
+          drawApple({x:a.x, y: a.y + bob});
+        });
+
+        demo.snakes.forEach((s,si)=>{
+          if (Math.random() < s.speed*0.08) s.dir.y = (Math.random()<0.5)? -1 : 1;
+          if (Math.random() < 0.06) s.dir.y = 0;
+          const head = s.body[0];
+          const nx = head.x + s.dir.x*size;
+          const ny = head.y + s.dir.y*size;
+          if (nx < 0 || nx >= canvas.width || ny < 0 || ny >= canvas.height) {
+            s.dir.x *= -1; s.dir.y = 0;
+          } else if (Math.random() < s.speed) {
+            s.body.unshift({x:nx, y:ny});
+            if (s.body.length > 6) s.body.pop();
+          }
+          for(let i=s.body.length-1;i>=0;i--){
+            const seg = s.body[i];
+            const alpha = Math.max(0.08, 1 - i*0.18);
+            ctx.fillStyle = hexToRgba(s.color, alpha);
+            const shrink = 1 - i*0.06;
+            const w = size*shrink, h = size*shrink;
+            ctx.fillRect(seg.x + (size-w)/2, seg.y + (size-h)/2, w, h);
+            ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(seg.x + (size-w)/2 + 0.5, seg.y + (size-h)/2 + 0.5, w-1, h-1);
+          }
+        });
+
+        if (Math.random() < 0.6) {
+          const x = Math.random()*canvas.width, y = Math.random()*canvas.height;
+          demo.particles.push({x,y,vx:(Math.random()-0.5)*1.6, vy:(Math.random()-0.5)*1.6, life:20 + Math.random()*30, col: colors[Math.floor(Math.random()*colors.length)]});
+        }
+        for(let i=demo.particles.length-1;i>=0;i--){
+          const p = demo.particles[i];
+          p.x += p.vx; p.y += p.vy; p.life -= 1;
+          ctx.fillStyle = hexToRgba(p.col, Math.max(0, p.life/40));
+          ctx.beginPath(); ctx.arc(p.x,p.y, Math.max(0.8, p.life/10), 0, Math.PI*2); ctx.fill();
+          if (p.life <= 0) demo.particles.splice(i,1);
+        }
+
+        ctx.font = '700 22px Arial'; ctx.textAlign='center';
+        ctx.fillStyle = 'rgba(255,250,200,0.06)';
+        for(let i=0;i<6;i++) ctx.fillText('Snake — Spiel starten', canvas.width/2, 72 + i*0.6);
+        ctx.fillStyle = 'white';
+        ctx.fillText('Snake — Spiel starten', canvas.width/2, 76);
+
+        previewReq = requestAnimationFrame(loop);
+      }
+      loop();
+    }
+    function stopPreview(){ if(previewReq){ cancelAnimationFrame(previewReq); previewReq = null; } }
+
+    function hexToRgba(hex,a=1){
+      const c = hex.replace('#','');
+      const r = parseInt(c.substr(0,2),16), g = parseInt(c.substr(2,2),16), b = parseInt(c.substr(4,2),16);
+      return `rgba(${r},${g},${b},${a})`;
+    }
+
+    function drawCheckerboard(){
+      const light = '#9ED24A', dark = '#81B23A';
+      for(let y=0;y<canvas.height;y+=size){
+        for(let x=0;x<canvas.width;x+=size){
+          ctx.fillStyle = ((x/size + y/size) % 2 === 0) ? light : dark;
+          ctx.fillRect(x,y,size,size);
+        }
+      }
+    }
+
+    function drawApple(pos){
+      const segSize = size;
+      const x = Math.round(pos.x), y = Math.round(pos.y);
+      ctx.fillStyle = '#D32F2F'; ctx.beginPath();
+      ctx.ellipse(x + segSize/2, y + segSize/2, segSize*0.45, segSize*0.42, 0, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#7A0000'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath();
+      ctx.ellipse(x + segSize*0.35, y + segSize*0.33, segSize*0.12, segSize*0.08, -0.3, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#4E342E'; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.moveTo(x + segSize/2 + 2, y + segSize*0.12); ctx.lineTo(x + segSize/2 + 2, y - segSize*0.06 + segSize*0.12); ctx.stroke();
+      ctx.fillStyle = '#2E7D32'; ctx.beginPath();
+      ctx.ellipse(x + segSize/2 + segSize*0.22, y + segSize*0.05, segSize*0.16, segSize*0.08, -0.8, 0, Math.PI*2); ctx.fill();
+    }
+
+    function drawSnake(snake){
+      const segSize = size;
+      for(let i=0;i<snake.body.length;i++){
+        const s = snake.body[i];
+        const x = s.x, y = s.y;
+        if (i === 0){
+          ctx.fillStyle = snake.colorHead;
+          ctx.fillRect(x, y, segSize, segSize);
+          ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 2; ctx.strokeRect(x+0.5,y+0.5,segSize-1,segSize-1);
+        } else {
+          ctx.fillStyle = snake.colorBody || shadeColor(snake.colorHead, -22);
+          ctx.fillRect(x+1, y+1, segSize-2, segSize-2);
+          ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 1; ctx.strokeRect(x+1.5,y+1.5,segSize-3,segSize-3);
+        }
+      }
+      if (snake.body.length>0) drawEyes(snake);
+    }
+
+    function shadeColor(hex, percent){
+      const c = hex.replace('#','');
+      const r = parseInt(c.substr(0,2),16);
+      const g = parseInt(c.substr(2,2),16);
+      const b = parseInt(c.substr(4,2),16);
+      const t = percent<0 ? 0 : 255;
+      const p = Math.abs(percent)/100;
+      const R = Math.round((t - r)*p) + r;
+      const G = Math.round((t - g)*p) + g;
+      const B = Math.round((t - b)*p) + b;
+      return `rgb(${R},${G},${B})`;
+    }
+
+    function drawEyes(snake){
+      const head = snake.body[0];
+      const segSize = size;
+      const hx = head.x, hy = head.y;
+      let leftEye, rightEye;
+      if (snake.dir.x > 0) { leftEye={x:hx+segSize*0.7,y:hy+segSize*0.35}; rightEye={x:hx+segSize*0.7,y:hy+segSize*0.65}; }
+      else if (snake.dir.x < 0) { leftEye={x:hx+segSize*0.3,y:hy+segSize*0.35}; rightEye={x:hx+segSize*0.3,y:hy+segSize*0.65}; }
+      else if (snake.dir.y < 0) { leftEye={x:hx+segSize*0.35,y:hy+segSize*0.28}; rightEye={x:hx+segSize*0.65,y:hy+segSize*0.28}; }
+      else { leftEye={x:hx+segSize*0.35,y:hy+segSize*0.72}; rightEye={x:hx+segSize*0.65,y:hy+segSize*0.72}; }
+      const eyeR = Math.max(3, Math.floor(segSize*0.14)), pupilR = Math.max(2, Math.floor(eyeR*0.5));
+      ctx.fillStyle='white'; ctx.beginPath(); ctx.arc(leftEye.x,leftEye.y,eyeR,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(rightEye.x,rightEye.y,eyeR,0,Math.PI*2); ctx.fill();
+      const lookOffset = {x: Math.sign(snake.dir.x)*Math.max(0,eyeR*0.25), y: Math.sign(snake.dir.y)*Math.max(0,eyeR*0.25)};
+      ctx.fillStyle='black'; ctx.beginPath(); ctx.arc(leftEye.x+lookOffset.x,leftEye.y+lookOffset.y,pupilR,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(rightEye.x+lookOffset.x,rightEye.y+lookOffset.y,pupilR,0,Math.PI*2); ctx.fill();
+    }
+
+    function updateHUD(){
+      if (!isDuel) {
+        scoreDiv.className = 'hud-single';
+        scoreDiv.innerHTML = `<span class="hud-item">Äpfel&nbsp;${playerA.apples}</span>`;
+      } else {
+        // make duel HUD even more readable (bigger/darker)
+        scoreDiv.className = 'hud-duel';
+        scoreDiv.innerHTML = `<span class="p1">P1 • Äpfel ${playerA.apples} · Leben ${playerA.lives}</span><span class="p2">P2 • Äpfel ${playerB.apples} · Leben ${playerB.lives}</span>`;
+      }
+    }
+
+    function spawnFood(){
+      let tries=0;
+      while(tries++<2000){
+        const x = Math.floor(Math.random()*cols)*size;
+        const y = Math.floor(Math.random()*rows)*size;
+        const occ = playerA.body.some(s=>s.x===x && s.y===y) || (playerB && playerB.body && playerB.body.some(s=>s.x===x && s.y===y));
+        if(!occ) return {x,y};
+      }
+      return {x:size*2,y:size*2};
+    }
+
+    function findSpawn(side){
+      const startX = side==='left' ? size*2 : canvas.width - size*3;
+      for(let r=2; r<rows-2; r++){
+        const y = r*size;
+        const positions = side==='left'
+          ? [{x:startX,y},{x:startX-size,y},{x:startX-size*2,y}]
+          : [{x:startX,y},{x:startX+size,y},{x:startX+size*2,y}];
+        const other = side==='left' ? playerB : playerA;
+        if(!other) return positions;
+        const overlap = positions.some(p => other.body.some(seg => seg.x===p.x && seg.y===p.y));
+        if(!overlap) return positions;
+      }
+      return side==='left'
+        ? [{x:size*2,y:size*8},{x:size,y:size*8},{x:0,y:size*8}]
+        : [{x:canvas.width-size*3,y:size*8},{x:canvas.width-size*2,y:size*8},{x:canvas.width-size,y:size*8}];
+    }
+
+    function respawnSnake(snake){
+      snake.alive = false;
+      // clear any pending-loss flag so future collisions work correctly after respawn
+      snake._pendingLoss = false;
+      setTimeout(()=>{
+        const side = (snake === playerA) ? 'left' : 'right';
+        const sp = findSpawn(side);
+        snake.body = sp.map(p => ({x:p.x, y:p.y}));
+        snake.dir = (side==='left') ? {x:size,y:0} : {x:-size,y:0};
+        snake.nextDir = {...snake.dir};
+        snake.alive = true;
+        snake._justLost = false; // clear flag after respawn
+        updateHUD();
+      },700);
+    }
+
+    // safer loseLife: prevent double-loss per tick by using _justLost / _pendingLoss flags
+    function loseLife(snake, reason){
+      // if already processed this collision (or scheduled) skip
+      if (snake._justLost || snake._pendingLoss) return;
+      // mark pending immediately to avoid re-entry from other checks this tick
+      snake._pendingLoss = true;
+
+      // perform single decrement
+      snake.lives = Math.max(0, (snake.lives || 0) - 1);
+      snake._justLost = true;
+      showSmallMessage(`${reason === 'wall' ? 'Wand' : reason === 'self' ? 'Eigenkollision' : reason === 'otherbody' ? 'Andere getroffen' : 'Kollision'} — -1 Leben`, 900);
+      updateHUD();
+
+      if (snake.lives <= 0){
+        // final death: stop and show end (clear pending/just flags)
+        snake.alive = false;
+        snake._justLost = false;
+        snake._pendingLoss = false;
+        if (!isDuel) return gameOverSingle();
+        const winner = (snake === playerA) ? 'Player 2' : 'Player 1';
+        return gameEnd(winner);
+      }
+
+      // non-fatal: respawn this snake only
+      respawnSnake(snake);
+
+      // clear pending flag after one tick interval so future collisions are possible
+      setTimeout(()=>{
+        snake._pendingLoss = false;
+      }, tickMs + 20);
+    }
+
+    // improved collision logic (updated: ensure each snake loses only one Leben pro Tick)
+    function step(){
+      if(!running) return;
+
+      // prevent calling loseLife multiple times for same snake within this step
+      const handled = new Set();
+
+      [playerA, playerB].forEach(s=>{
+        if(!s || !s.alive) return;
+        const nd = s.nextDir;
+        if(nd.x !== -s.dir.x || nd.y !== -s.dir.y) s.dir = {x:nd.x, y:nd.y};
+      });
+
+      playerA.lastHeadPos = {...playerA.body[0]};
+      if(isDuel && playerB.alive) playerB.lastHeadPos = {...playerB.body[0]};
+
+      const newA = {x: playerA.body[0].x + playerA.dir.x, y: playerA.body[0].y + playerA.dir.y};
+      let newB = null;
+      if(isDuel && playerB.alive) newB = {x: playerB.body[0].x + playerB.dir.x, y: playerB.body[0].y + playerB.dir.y};
+
+      // head-vs-head (exact same cell): each loses exactly one life
+      if(isDuel && playerB.alive && newA.x === newB.x && newA.y === newB.y){
+        if(!handled.has(playerA) && !playerA._pendingLoss){ handled.add(playerA); loseLife(playerA, 'head-vs-head'); }
+        if(!running) return;
+        if(!handled.has(playerB) && !playerB._pendingLoss){ handled.add(playerB); loseLife(playerB, 'head-vs-head'); }
+        return;
+      }
+
+      const swapped = isDuel && playerB.alive &&
+        newA.x === playerB.body[0].x && newA.y === playerB.body[0].y &&
+        newB.x === playerA.body[0].x && newB.y === playerA.body[0].y;
+
+      function collisionFor(snake, newHead, other, otherNew){
+        if(newHead.x < 0 || newHead.x >= canvas.width || newHead.y < 0 || newHead.y >= canvas.height) return 'wall';
+        if(snake.body.some(seg => seg.x===newHead.x && seg.y===newHead.y)) return 'self';
+        if(!other) return null;
+        if(other.body.some((seg,i)=> i>0 && seg.x===newHead.x && seg.y===newHead.y)) return 'otherbody';
+        if(other.body.length>0 && other.body[0].x===newHead.x && other.body[0].y===newHead.y){
+          if(swapped) return null;
+          if(otherNew && (otherNew.x !== other.body[0].x || otherNew.y !== other.body[0].y)) return null;
+          return 'otherbody';
+        }
+        return null;
+      }
+
+      const colA = (!playerA._pendingLoss) ? collisionFor(playerA, newA, (isDuel?playerB:null), newB) : null;
+      const colB = (isDuel && playerB.alive && !playerB._pendingLoss) ? collisionFor(playerB, newB, playerA, newA) : null;
+
+      // both collided separately -> both lose once
+      if(colA && colB){
+        if(!handled.has(playerA)){ handled.add(playerA); loseLife(playerA, colA); }
+        if(!running) return;
+        if(!handled.has(playerB)){ handled.add(playerB); loseLife(playerB, colB); }
+        return;
+      }
+
+      // only A collided -> A loses once & respawns; B still moves this tick
+      if(colA && !colB){
+        if(!handled.has(playerA)){ handled.add(playerA); loseLife(playerA, colA); }
+        if(!running) return;
+        if(isDuel && playerB.alive && newB){
+          const ateB = (newB.x === (food && food.x) && newB.y === (food && food.y));
+          playerB.body.unshift(newB);
+          if(!ateB) playerB.body.pop(); else { playerB.apples++; food = spawnFood(); }
+          if(playerB.apples >= targetApples) return gameEnd('Player 2');
+        }
+        updateHUD();
+        return;
+      }
+
+      // only B collided -> B loses once & respawns; A still moves this tick
+      if(colB && !colA){
+        if(!handled.has(playerB)){ handled.add(playerB); loseLife(playerB, colB); }
+        if(!running) return;
+        const ateA = (newA.x === (food && food.x) && newA.y === (food && food.y));
+        playerA.body.unshift(newA);
+        if(!ateA) playerA.body.pop(); else { playerA.apples++; food = spawnFood(); }
+        if(playerA.apples >= targetApples) return gameEnd('Player 1');
+        updateHUD();
+        return;
+      }
+
+      // no collisions -> move both normally
+      const ateA = (newA.x === (food && food.x) && newA.y === (food && food.y));
+      playerA.body.unshift(newA);
+      if(!ateA) playerA.body.pop(); else { playerA.apples++; food = spawnFood(); }
+
+      if(isDuel && playerB.alive){
+        const ateB = (newB.x === (food && food.x) && newB.y === (food && food.y));
+        playerB.body.unshift(newB);
+        if(!ateB) playerB.body.pop(); else { playerB.apples++; food = spawnFood(); }
+      }
+
+      if(isDuel){
+        if(playerA.apples >= targetApples) return gameEnd('Player 1');
+        if(playerB.apples >= targetApples) return gameEnd('Player 2');
+      }
+
+      updateHUD();
+    }
+
+    function gameOverSingle(){
+      running = false;
+      clearInterval(gameInterval);
+
+      // update session best
+      sessionBestSingle = Math.max(sessionBestSingle, playerA.apples);
+
+      // show big message of this round
+      showBigMessage(`Endstand: ${playerA.apples} Äpfel`);
+
+      // show small round overlay with continue / back options
+      roundTitle.textContent = 'Einzelmodus — Runde beendet';
+      // main round info (diese Runde)
+      roundInfo.innerHTML = `<div style="font-size:20px;font-weight:700;color:#fff">Diese Runde: ${playerA.apples} Äpfel</div>`;
+      // session best slightly smaller
+      const smaller = sessionBestSingle === playerA.apples ? ' (Neuer Beststand!)' : '';
+      sessionInfo.innerHTML = `<div style="font-size:13px;color:#dfeecd">Beststand: ${sessionBestSingle} Äpfel${smaller}</div>`;
+      // show overlay
+      roundOverlay.style.display = 'flex';
+    }
+
+    function gameEnd(winner){
+      running = false;
+      clearInterval(gameInterval);
+
+      // translate winner
+      const german = winner === 'Player 1' ? 'Spieler 1' : 'Spieler 2';
+
+      // update session duel wins
+      if (isDuel){
+        if (winner === 'Player 1') sessionPlayerWins.p1++;
+        else if (winner === 'Player 2') sessionPlayerWins.p2++;
+      }
+
+      // show big message
+      showBigMessage(german + ' gewinnt!');
+
+      // prepare round overlay for duel
+      roundTitle.textContent = `Duell beendet — ${german} gewinnt`;
+      // show this round scores
+      roundInfo.innerHTML = `<div style="font-size:18px;font-weight:700;color:#fff">P1: ${playerA.apples} · P2: ${playerB.apples}</div>`;
+      // show session wins (persistent until return to start)
+      sessionInfo.innerHTML = `<div style="font-size:13px;color:#dfeecd">Session: P1 Siege ${sessionPlayerWins.p1} · P2 Siege ${sessionPlayerWins.p2}</div>`;
+      roundOverlay.style.display = 'flex';
+    }
+
+    function showBigMessage(text){
+      messageDiv.style.fontSize = '38px';
+      messageDiv.style.color = '#FFD54F';
+      messageDiv.style.top = '6%';
+      messageDiv.textContent = text;
+      setTimeout(()=>{ messageDiv.textContent=''; messageDiv.style.fontSize='20px'; messageDiv.style.color='#fff'; }, 3000);
+    }
+    function showSmallMessage(text, ms=1200){
+      messageDiv.style.fontSize = '20px';
+      messageDiv.style.color = '#fff';
+      messageDiv.textContent = text;
+      if(ms>0) setTimeout(()=>{ if(messageDiv.textContent===text) messageDiv.textContent=''; }, ms);
+    }
+
+    // continue / back buttons on round overlay
+    continueBtn.addEventListener('click', ()=>{
+      // hide round UI and restart a fresh round while keeping session stats
+      roundOverlay.style.display = 'none';
+      messageDiv.textContent = '';
+      endSummary.style.display = 'none';
+      // ensure preview is stopped
+      stopPreview();
+
+      // reset game state and start new round
+      resetGameState();
+      if(!isDuel) playerB.alive = false;
+      running = true;
+      clearInterval(gameInterval);
+      gameInterval = setInterval(step, tickMs);
+      (function loopRender(){ render(); updateHUD(); if(running) requestAnimationFrame(loopRender); })();
+    });
+
+    backStartBtn.addEventListener('click', ()=>{
+      // stop current game and return to full start menu
+      roundOverlay.style.display = 'none';
+      overlay.style.display = 'flex';
+      // stop running game
+      running = false;
+      clearInterval(gameInterval);
+      // reset session stats when returning to start page
+      sessionBestSingle = 0;
+      sessionPlayerWins = { p1:0, p2:0 };
+      sessionUninterrupted = false;
+      // show animated preview on start page
+      stopPreview();
+      startPreview();
+    });
+
+    // input routing:
+    window.addEventListener('keydown', e=>{
+      const k = e.key;
+      if(!isDuel){
+        const A = playerA;
+        if(!A || !A.alive) return;
+        if(k==='ArrowUp' && A.nextDir.y === 0) A.nextDir = {x:0,y:-size};
+        else if(k==='ArrowDown' && A.nextDir.y === 0) A.nextDir = {x:0,y:size};
+        else if(k==='ArrowLeft' && A.nextDir.x === 0) A.nextDir = {x:-size,y:0};
+        else if(k==='ArrowRight' && A.nextDir.x === 0) A.nextDir = {x:size,y:0};
+        return;
+      }
+
+      const A = playerA;
+      if(A && A.alive){
+        if((k === 'w' || k === 'W') && A.nextDir.y === 0) A.nextDir = {x:0,y:-size};
+        else if((k === 's' || k === 'S') && A.nextDir.y === 0) A.nextDir = {x:0,y:size};
+        else if((k === 'a' || k === 'A') && A.nextDir.x === 0) A.nextDir = {x:-size,y:0};
+        else if((k === 'd' || k === 'D') && A.nextDir.x === 0) A.nextDir = {x:size,y:0};
+      }
+
+      const B = playerB;
+      if(B && B.alive){
+        if(k === 'ArrowUp' && B.nextDir.y === 0) B.nextDir = {x:0,y:-size};
+        else if(k === 'ArrowDown' && B.nextDir.y === 0) B.nextDir = {x:0,y:size};
+        else if(k === 'ArrowLeft' && B.nextDir.x === 0) B.nextDir = {x:-size,y:0};
+        else if(k === 'ArrowRight' && B.nextDir.x === 0) B.nextDir = {x:size,y:0};
+      }
+    });
+
+    function render(){
+      drawCheckerboard();
+      if(food) drawApple(food);
+      if(playerA) drawSnake(playerA);
+      if(isDuel && playerB) drawSnake(playerB);
+    }
+
+    function toggleOptions(){
+      const duel = modeSelect.value === 'duel';
+      targetRow.style.display = duel ? 'flex' : 'none';
+      livesRow.style.display = duel ? 'flex' : 'none';
+      // update mode button active state if changed via select
+      modeButtons.forEach(b=> b.classList.toggle('active', b.getAttribute('data-value') === modeSelect.value));
+    }
+    modeSelect.addEventListener('change', toggleOptions);
+    toggleOptions();
+
+    startBtn.addEventListener('click', ()=>{
+      // when user uses start overlay, start a new uninterrupted session
+      sessionUninterrupted = true;
+      sessionBestSingle = 0;
+      sessionPlayerWins = { p1:0, p2:0 };
+
+      isDuel = modeSelect.value === 'duel';
+      if(isDuel){
+        targetApples = Math.max(1, parseInt(targetInput.value) || 5);
+        livesPerSnake = Math.max(1, parseInt(livesInput.value) || 3);
+      } else {
+        targetApples = Infinity;
+        livesPerSnake = 1;
+      }
+      endSummary.style.display = 'none';
+      endSummary.textContent = '';
+      overlay.style.display = 'none';
+      stopPreview();
+      initAndStart();
+    });
+
+    function resetGameState(){
+      pos = defaultPositions();
+      playerA = makeSnake(pos.aX,pos.y,1,0,'#B8FF6A','#5CD036',{up:'w',down:'s',left:'a',right:'d'});
+      playerB = makeSnake(pos.bX,pos.y,-1,0,'#FFD76A','#E89E2B',{up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'});
+      if(isDuel){
+        playerA.lives = livesPerSnake; playerB.lives = livesPerSnake;
+        playerA.alive = true; playerB.alive = true;
+      } else {
+        playerA.lives = 1; playerB.lives = 0;
+        playerA.alive = true; playerB.alive = false;
+      }
+      playerA.apples = 0; playerB.apples = 0;
+      // keep food respawn consistent
+      food = spawnFood();
+      updateHUD();
+    }
+
+    function initAndStart(){
+      resetGameState();
+      if(!isDuel) playerB.alive = false;
+      running = true;
+      clearInterval(gameInterval);
+      gameInterval = setInterval(step, tickMs);
+      (function loopRender(){ render(); updateHUD(); if(running) requestAnimationFrame(loopRender); })();
+    }
+
+    // initialize overlay & preview
+    overlay.style.display = 'flex';
+    startPreview();
+    // mode previews disabled (decorative snakes removed)
+ 
+   </script>
+ </body>
+ </html>
